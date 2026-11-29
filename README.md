@@ -131,3 +131,11 @@ CI runs adversarial/integration tests on Node 22 and 24 plus Chromium native
 WebCrypto/UI tests. See [the security review](docs/SECURITY-REVIEW.md) for scope,
 reproductions and remaining deployment boundaries. Passing tests are not proof
 that no vulnerabilities exist. Review all required CI results before merging.
+
+## Status
+
+This public demo is adversarially tested by the author and QA-tested by other AI models; no independent professional security audit yet.
+
+## Licence
+
+Apache-2.0 (see LICENSE).
