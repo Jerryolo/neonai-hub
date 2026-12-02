@@ -1,0 +1,53 @@
+name: OpenSSF Scorecard evidence
+
+on:
+  push:
+    paths:
+      - '.github/workflows/scorecard-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  issues: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  scorecard:
+    name: OpenSSF Scorecard v5.7.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch pinned official Scorecard release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bin evidence
+          curl --fail --location --retry 2 --max-time 120 \
+            https://github.com/ossf/scorecard/releases/download/v5.7.0/scorecard_5.7.0_linux_amd64.tar.gz \
+            --output scorecard.tar.gz
+          echo '3b08ec0a8681806c3e744ec9210742a502c7d66f06f25523b70f7128738235d3  scorecard.tar.gz' | sha256sum --check
+          tar -xzf scorecard.tar.gz -C bin scorecard
+          ./bin/scorecard version | tee evidence/tool-version.txt
+          printf '%s\n' '${{ github.sha }}' > evidence/target-commit.txt
+      - name: Scan this public repository at the workflow commit
+        shell: bash
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./bin/scorecard \
+            --repo=github.com/${{ github.repository }} \
+            --commit=${{ github.sha }} \
+            --format=json --show-details --verbosity=info \
+            --output=evidence/scorecard.json 2>&1 | tee evidence/scorecard.log
+      - name: Retain scan evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: openssf-scorecard-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
