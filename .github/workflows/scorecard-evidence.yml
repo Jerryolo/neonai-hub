@@ -38,11 +38,40 @@ jobs:
           GITHUB_AUTH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from pathlib import Path
+          url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/git/ref/heads/' + os.environ['GITHUB_REF_NAME']
+          request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GITHUB_AUTH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              head = json.load(response)['object']['sha']
+          if head != os.environ['GITHUB_SHA']:
+              raise SystemExit('Repository head changed before the scan')
+          Path('evidence/head-before.txt').write_text(head + '\n')
+          PY
           ./bin/scorecard \
             --repo=github.com/${{ github.repository }} \
-            --commit=${{ github.sha }} \
             --format=json --show-details --verbosity=info \
             --output=evidence/scorecard.json 2>&1 | tee evidence/scorecard.log
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from pathlib import Path
+          result = json.loads(Path('evidence/scorecard.json').read_text())
+          expected = os.environ['GITHUB_SHA']
+          if result['repo']['commit'] != expected:
+              raise SystemExit('Scorecard result does not match the workflow commit')
+          url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/git/ref/heads/' + os.environ['GITHUB_REF_NAME']
+          request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GITHUB_AUTH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              head = json.load(response)['object']['sha']
+          if head != expected:
+              raise SystemExit('Repository head changed during the scan')
+          expected_checks = {'Binary-Artifacts','Branch-Protection','CI-Tests','CII-Best-Practices','Code-Review','Contributors','Dangerous-Workflow','Dependency-Update-Tool','Fuzzing','License','Maintained','Packaging','Pinned-Dependencies','SAST','Security-Policy','Signed-Releases','Token-Permissions','Vulnerabilities'}
+          actual = [check['name'] for check in result['checks']]
+          if set(actual) != expected_checks or len(actual) != len(expected_checks):
+              raise SystemExit('Missing or duplicated Scorecard checks: ' + str(sorted(expected_checks - set(actual))))
+          Path('evidence/head-binding.json').write_text(json.dumps({'repository': os.environ['GITHUB_REPOSITORY'], 'workflow_commit': expected, 'scan_commit': result['repo']['commit'], 'head_after': head, 'matched': True, 'checks_emitted': len(actual)}, indent=2))
+          PY
       - name: Retain scan evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
